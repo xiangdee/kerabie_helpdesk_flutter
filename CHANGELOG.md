@@ -1,3 +1,7 @@
+## 0.7.2
+
+- CI fix only: silence `deprecated_member_use` so the stable-channel move to a new `material_ui` package doesn't block publishing.
+
 ## 0.7.1
 
 - Fixed requests hanging forever after the app comes back from the background. The OS can leave a connection dead without telling the app; a request now times out after 20s and retries once.
