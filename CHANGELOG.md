@@ -1,3 +1,7 @@
+## 0.7.1
+
+- Fixed requests hanging forever after the app comes back from the background. The OS can leave a connection dead without telling the app; a request now times out after 20s and retries once.
+
 ## 0.7.0
 
 - A person can ring the customer: the `incoming` call event, `answerCall(callId)`, and `incoming` and `agentName` on `KerabieCallJoin`.
