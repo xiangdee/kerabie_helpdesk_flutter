@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import 'campaigns.dart';
 import 'config.dart';
+import 'error_reporter.dart';
 import 'controller.dart';
 import 'models.dart';
 import 'person.dart';
@@ -88,6 +89,8 @@ class _KerabieProviderState extends State<KerabieProvider> {
   @override
   void initState() {
     super.initState();
+    KerabieErrorReporter.configure(baseUrl: kerabieDefaultBaseUrl, widgetKey: widget.config.widgetKey);
+    KerabieErrorReporter.install();
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? KerabieController(config: widget.config);
     _controller.presenter = _present;

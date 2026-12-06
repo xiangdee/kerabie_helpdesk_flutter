@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import 'error_reporter.dart';
+
 /// The server answered with an error, or could not be reached.
 class KerabieException implements Exception {
   KerabieException(this.message, {this.status});
@@ -33,13 +35,15 @@ class KerabieApi {
 
   Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) async {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
-    return _send(() => _client.get(uri, headers: _headers));
+    return _send(() => _client.get(uri, headers: _headers), method: 'GET', path: path);
   }
 
   Future<Map<String, dynamic>> post(String path, Map<String, dynamic> body) async {
     final uri = Uri.parse('$baseUrl$path');
     return _send(
       () => _client.post(uri, headers: {..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(body)),
+      method: 'POST',
+      path: path,
     );
   }
 
@@ -54,19 +58,20 @@ class KerabieApi {
         ..files.add(await http.MultipartFile.fromPath(field, filePath, filename: fileName, contentType: MediaType.parse(mimeType)));
       return http.Response.fromStream(await _client.send(request));
     }
-    return _send(attempt);
+    return _send(attempt, method: 'POST', path: path, upload: true);
   }
 
   Future<Map<String, dynamic>> delete(String path) async {
     final uri = Uri.parse('$baseUrl$path');
-    return _send(() => _client.delete(uri, headers: _headers));
+    return _send(() => _client.delete(uri, headers: _headers), method: 'DELETE', path: path);
   }
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> Function() request) async {
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() request, {String method = 'GET', String path = '', bool upload = false}) async {
     final http.Response res;
     try {
       res = await _attempt(request);
     } catch (e) {
+      KerabieErrorReporter.reportApiFailure(method, path, null, e, upload: upload);
       throw KerabieException('$e');
     }
     Object? decoded;
@@ -77,6 +82,7 @@ class KerabieApi {
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       final message = decoded is Map && decoded['message'] is String ? decoded['message'] as String : 'HTTP ${res.statusCode}';
+      KerabieErrorReporter.reportApiFailure(method, path, res.statusCode, message, upload: upload);
       throw KerabieException(message, status: res.statusCode);
     }
     return decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};

@@ -1,3 +1,7 @@
+## 0.7.3
+
+- Errors from this package, such as failed requests, failed uploads and unhandled exceptions, are now reported to Kerabie so they show up in the server logs. Nothing from the request body, headers or query string is sent, and 401/403 responses are not reported.
+
 ## 0.7.2
 
 - CI fix only: silence `deprecated_member_use` so the stable-channel move to a new `material_ui` package doesn't block publishing.
