@@ -403,4 +403,73 @@ void main() {
 
     c.dispose();
   });
+
+  group('reply language', () {
+    test('the offer arrives once, and accepting it records the customer\'s choice', () async {
+      final c = makeController(realtime: realtime, server: server);
+      await c.start();
+      expect(c.langOffer, isNull);
+
+      realtime.emit('lang_suggest', {'conversationId': 7, 'lang': 'fr', 'name': 'French'});
+      expect(c.langOffer?.lang, 'fr');
+      expect(c.langOffer?.name, 'French');
+      expect(c.replyLang, isNull);
+
+      await c.answerLangOffer(true);
+      expect(realtime.replyLangs.single, (conversationId: 7, lang: 'fr'));
+      expect(c.replyLang, 'fr');
+      c.dispose();
+    });
+
+    test('declining clears the offer and turns nothing on', () async {
+      final c = makeController(realtime: realtime, server: server);
+      await c.start();
+      realtime.emit('lang_suggest', {'conversationId': 7, 'lang': 'fr', 'name': 'French'});
+
+      await c.answerLangOffer(false);
+      expect(realtime.replyLangs.single, (conversationId: 7, lang: null));
+      expect(c.langOffer, isNull);
+      expect(c.replyLang, isNull);
+      c.dispose();
+    });
+
+    test('an offer for another conversation is ignored, and starting a new chat starts afresh', () async {
+      final c = makeController(realtime: realtime, server: server);
+      await c.start();
+
+      realtime.emit('lang_suggest', {'conversationId': 99, 'lang': 'fr', 'name': 'French'});
+      expect(c.langOffer, isNull);
+
+      realtime.emit('lang_suggest', {'conversationId': 7, 'lang': 'fr', 'name': 'French'});
+      await c.answerLangOffer(true);
+      c.startNewConversation();
+      expect(c.langOffer, isNull);
+      expect(c.replyLang, isNull);
+      c.dispose();
+    });
+
+    test('a translation event from the server updates the chosen language', () async {
+      final c = makeController(realtime: realtime, server: server);
+      await c.start();
+      realtime.emit('translation', {'conversationId': 7, 'replyLang': 'es'});
+      expect(c.replyLang, 'es');
+      realtime.emit('translation', {'conversationId': 7, 'replyLang': null});
+      expect(c.replyLang, isNull);
+      c.dispose();
+    });
+
+    test('translateMessage needs the offer (it knows the language) and returns the translation or null', () async {
+      final c = makeController(realtime: realtime, server: server);
+      await c.start();
+      final reply = c.messages.last;
+
+      expect(await c.translateMessage(reply), isNull); // no language known yet
+      realtime.emit('lang_suggest', {'conversationId': 7, 'lang': 'fr', 'name': 'French'});
+      realtime.translation = 'Bonjour, comment puis-je aider ?';
+      expect(await c.translateMessage(reply), 'Bonjour, comment puis-je aider ?');
+      realtime.translation = null;
+      expect(await c.translateMessage(reply), isNull);
+      c.dispose();
+    });
+  });
 }

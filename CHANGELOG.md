@@ -1,3 +1,8 @@
+## 0.8.0
+
+- Reply language. When a customer writes in another language than the team's, they get a one-time inline offer to read replies in it (`KerabieController.langOffer`, `answerLangOffer`). Replies are no longer translated until they accept. Each reply has a "Translate" link (and "Show original / Show translated" once translated), and `setReplyLanguage(on)` switches it off or on again later. New `KerabieLangOffer`, `replyLang` and `translateMessage`.
+- The built-in AI assistant answers in the customer's chosen language, and no longer drifts into other languages on its own.
+
 ## 0.7.3
 
 - Errors from this package, such as failed requests, failed uploads and unhandled exceptions, are now reported to Kerabie so they show up in the server logs. Nothing from the request body, headers or query string is sent, and 401/403 responses are not reported.

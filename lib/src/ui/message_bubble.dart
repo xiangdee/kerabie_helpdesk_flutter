@@ -26,6 +26,7 @@ class KerabieMessageBubble extends StatelessWidget {
     this.onOpenImage,
     this.onOpenArticle,
     this.citationBuilder,
+    this.onTranslate,
   });
 
   final KerabieMessage message;
@@ -42,6 +43,10 @@ class KerabieMessageBubble extends StatelessWidget {
 
   /// Called when a knowledge base article under an AI reply is tapped.
   final ValueChanged<KerabieCitation>? onOpenArticle;
+
+  /// Offered on a reply when the customer writes in another language and has not chosen one yet. Resolves the
+  /// translation, or null when there is none.
+  final Future<String?> Function(KerabieMessage message)? onTranslate;
 
   /// Draws the article an AI reply cites as a card. Without it a one-line chip is shown.
   final Widget Function(KerabieCitation citation)? citationBuilder;
@@ -247,22 +252,7 @@ class KerabieMessageBubble extends StatelessWidget {
               ),
             _attachment(textColor, mine),
             if (message.body.isNotEmpty || message.streaming)
-              Text.rich(
-                TextSpan(
-                  children: [
-                    for (final seg in linkifySegments(message.body))
-                      seg.isLink
-                          ? TextSpan(
-                              text: seg.text,
-                              style: const TextStyle(decoration: TextDecoration.underline),
-                              recognizer: TapGestureRecognizer()..onTap = () => openKerabieLink(seg.text),
-                            )
-                          : TextSpan(text: seg.text),
-                    if (message.streaming) WidgetSpan(child: KerabieBlinkingCursor(color: textColor)),
-                  ],
-                ),
-                style: TextStyle(color: textColor, fontSize: 15, height: 1.4, fontFamily: palette.fontFamily),
-              ),
+              _TranslatableBody(message: message, textColor: textColor, palette: palette, onTranslate: mine ? null : onTranslate),
             _linkPreview(),
             for (final cite in message.citations) _citation(cite, textColor),
             if (pending)
@@ -312,3 +302,109 @@ class KerabieMessageBubble extends StatelessWidget {
     );
   }
 }
+
+/// The text of a message, with the translation link under it. A reply the team wrote may arrive already translated
+/// (`metadata.originalBody` holds their own words), or the customer can translate one on request. Shown per message and
+/// never stored.
+class _TranslatableBody extends StatefulWidget {
+  const _TranslatableBody({required this.message, required this.textColor, required this.palette, this.onTranslate});
+
+  final KerabieMessage message;
+  final Color textColor;
+  final KerabiePalette palette;
+  final Future<String?> Function(KerabieMessage message)? onTranslate;
+
+  @override
+  State<_TranslatableBody> createState() => _TranslatableBodyState();
+}
+
+class _TranslatableBodyState extends State<_TranslatableBody> {
+  bool _showOther = false;
+  bool _translating = false;
+  bool _untranslatable = false;
+  String? _onDemand;
+
+  KerabieMessage get _message => widget.message;
+
+  String? get _stored {
+    if (_message.isFromVisitor) return null;
+    final original = _message.metadata['originalBody'];
+    return original is String && original.isNotEmpty ? original : null;
+  }
+
+  bool get _canTranslate =>
+      !_message.isFromVisitor &&
+      _stored == null &&
+      _onDemand == null &&
+      !_untranslatable &&
+      widget.onTranslate != null &&
+      _message.body.isNotEmpty &&
+      _message.type == 'text' &&
+      !_message.streaming &&
+      int.tryParse(_message.id) != null &&
+      _message.status != KerabieMessageStatus.pending &&
+      _message.status != KerabieMessageStatus.failed;
+
+  Future<void> _translate() async {
+    final translate = widget.onTranslate;
+    if (translate == null || _translating) return;
+    setState(() => _translating = true);
+    final out = await translate(_message);
+    if (!mounted) return;
+    setState(() {
+      _translating = false;
+      if (out != null) {
+        _onDemand = out;
+        _showOther = true;
+      } else {
+        _untranslatable = true;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stored = _stored;
+    final hasOther = stored != null || _onDemand != null;
+    final shown = _showOther && hasOther ? (stored ?? _onDemand!) : _message.body;
+    final label = hasOther ? (_showOther ? (stored != null ? 'Show translated' : 'Show original') : 'Show original') : (_canTranslate ? 'Translate' : null);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text.rich(
+          TextSpan(
+            children: [
+              for (final seg in linkifySegments(shown))
+                seg.isLink
+                    ? TextSpan(
+                        text: seg.text,
+                        style: const TextStyle(decoration: TextDecoration.underline),
+                        recognizer: TapGestureRecognizer()..onTap = () => openKerabieLink(seg.text),
+                      )
+                    : TextSpan(text: seg.text),
+              if (_message.streaming) WidgetSpan(child: KerabieBlinkingCursor(color: widget.textColor)),
+            ],
+          ),
+          style: TextStyle(color: widget.textColor, fontSize: 15, height: 1.4, fontFamily: widget.palette.fontFamily),
+        ),
+        if (label != null)
+          InkWell(
+            onTap: _translating ? null : (hasOther ? () => setState(() => _showOther = !_showOther) : _translate),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Opacity(
+                opacity: _translating ? 0.6 : 0.8,
+                child: Text(
+                  _translating ? 'Translating…' : label,
+                  style: TextStyle(fontSize: 11.5, decoration: TextDecoration.underline, color: widget.palette.muted, fontFamily: widget.palette.fontFamily),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+

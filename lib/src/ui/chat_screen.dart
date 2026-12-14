@@ -373,6 +373,7 @@ class _KerabieChatScreenState extends State<KerabieChatScreen> {
           palette: palette,
           botAvatarUrl: controller.config.theme.chatbotAvatarUrl ?? controller.settings.chatbotAvatarUrl,
           onRetry: () => controller.retry(message),
+          onTranslate: controller.replyLang == null && controller.langOffer != null ? controller.translateMessage : null,
           onOpenImage: (url) => showKerabieImageViewer(context, url),
           onOpenArticle: (cite) => showKerabieArticleSheet(context, controller, palette, cite.id, cite.title),
           citationBuilder: (cite) => KerabieArticleCard(
@@ -429,6 +430,26 @@ class _KerabieChatScreenState extends State<KerabieChatScreen> {
                 initial: {'name': controller.currentUser?.name ?? '', 'email': controller.currentUser?.email ?? ''},
                 palette: palette,
                 onSubmit: controller.submitPreChat,
+              ),
+            // One-time, inline offer (never a dialog): the customer wrote in another language than the team's.
+            if (controller.langOffer != null && controller.replyLang == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  children: [
+                    Text('Show replies in ${controller.langOffer!.name}?', style: TextStyle(fontSize: 12, color: palette.muted, fontFamily: palette.fontFamily)),
+                    InkWell(
+                      onTap: () => controller.answerLangOffer(true),
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('Yes', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.accent, fontFamily: palette.fontFamily))),
+                    ),
+                    InkWell(
+                      onTap: () => controller.answerLangOffer(false),
+                      child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('No', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: palette.muted, fontFamily: palette.fontFamily))),
+                    ),
+                  ],
+                ),
               ),
             if (controller.isTyping && chat.typingIndicator != false)
               controller.isAiTyping ? KerabieAiOrb(palette: palette) : KerabieTypingDots(palette: palette),

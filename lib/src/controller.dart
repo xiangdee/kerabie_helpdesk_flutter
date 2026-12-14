@@ -86,6 +86,8 @@ class KerabieController extends ChangeNotifier {
   Timer? _typingTimer;
   int _localCounter = 0;
   int? _conversationId;
+  KerabieLangOffer? _langOffer;
+  String? _replyLang;
 
   KerabieSettings _settings = const KerabieSettings();
   KerabieUser? _user;
@@ -139,6 +141,53 @@ class KerabieController extends ChangeNotifier {
   /// Agents online right now, when the server has said. Null until it has.
   int? get agentsOnline => _agentsOnline;
   int? get conversationId => _conversationId;
+
+  /// Set once the customer writes in another language than the team's: the one-time offer to read replies in it.
+  KerabieLangOffer? get langOffer => _langOffer;
+
+  /// The language the customer chose to read replies in; null until they choose (replies then arrive as written).
+  String? get replyLang => _replyLang;
+
+  /// Accepts ([accept] true) or declines the offer. Accepting turns translation of replies on.
+  Future<void> answerLangOffer(bool accept) async {
+    final offer = _langOffer;
+    if (offer == null) return;
+    try {
+      await _realtime.setReplyLang(offer.conversationId, accept ? offer.lang : null);
+      if (accept) {
+        _replyLang = offer.lang;
+      } else {
+        _langOffer = null;
+      }
+      _notify();
+    } catch (_) {
+      // The offer stays, so the customer can tap again.
+    }
+  }
+
+  /// Turns replies in the customer's language on or off again (the offer itself is only made once).
+  Future<void> setReplyLanguage(bool on) async {
+    final id = _langOffer?.conversationId ?? _conversationId;
+    final lang = on ? _langOffer?.lang : null;
+    if (id == null || (on && lang == null)) return;
+    try {
+      await _realtime.setReplyLang(id, lang);
+      _replyLang = lang;
+      _notify();
+    } catch (_) {}
+  }
+
+  /// "Translate" on one reply into the customer's language. Null when it is already in it, or it cannot be translated.
+  Future<String?> translateMessage(KerabieMessage message) async {
+    final id = _conversationId;
+    final to = _langOffer?.lang;
+    if (id == null || to == null) return null;
+    try {
+      return await _realtime.translateMessage(id, message.id, to);
+    } catch (_) {
+      return null;
+    }
+  }
   String? get sessionId => _sessionId;
 
   /// What the SDK remembers on the device.
@@ -345,6 +394,8 @@ class KerabieController extends ChangeNotifier {
   void startNewConversation() {
     _draftConversation = null;
     _conversationId = null;
+    _langOffer = null;
+    _replyLang = null;
     _messages.clear();
     _isTyping = false;
     _isAiTyping = false;
@@ -356,6 +407,8 @@ class KerabieController extends ChangeNotifier {
   Future<void> openConversation(int id) async {
     _draftConversation = null;
     _conversationId = id;
+    _langOffer = null;
+    _replyLang = null;
     _isTyping = false;
     _isAiTyping = false;
     _notify();
@@ -420,6 +473,8 @@ class KerabieController extends ChangeNotifier {
   Future<void> _startOver({String? sessionId}) async {
     _messages.clear();
     _conversationId = null;
+    _langOffer = null;
+    _replyLang = null;
     _conversations = const [];
     _unreadCount = 0;
     _agentsOnline = null;
@@ -880,6 +935,18 @@ class KerabieController extends ChangeNotifier {
         _onStreamChunk(event.data);
       case 'typing':
         _onTyping(event.data);
+      case 'lang_suggest':
+        final id = event.data['conversationId'];
+        final lang = event.data['lang'];
+        final name = event.data['name'];
+        if (id is num && lang is String && name is String && (_conversationId == null || id.toInt() == _conversationId)) {
+          _langOffer = KerabieLangOffer(conversationId: id.toInt(), lang: lang, name: name);
+        }
+      case 'translation':
+        if (event.data.containsKey('replyLang')) {
+          final value = event.data['replyLang'];
+          _replyLang = value is String ? value : null;
+        }
       case 'call_incoming' || 'call_ringing' || 'call_queued' || 'call_accepted' || 'call_ended':
         _callEvents.add(KerabieCallEvent(event.name.substring('call_'.length), event.data));
         return; // no chat state changed

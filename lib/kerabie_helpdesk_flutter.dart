@@ -34,6 +34,7 @@ export 'src/models.dart'
         KerabieChatContext,
         KerabieCitation,
         KerabieConversation,
+        KerabieLangOffer,
         KerabieLinkPreview,
         KerabieMessage,
         KerabieMessageStatus,

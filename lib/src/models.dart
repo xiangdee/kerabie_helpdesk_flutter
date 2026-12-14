@@ -356,3 +356,17 @@ class KerabieMessage {
     );
   }
 }
+
+/// The one-time offer to read replies in the customer's own language, made when they write in another language than the
+/// team's. Accept it with `KerabieController.answerLangOffer`.
+class KerabieLangOffer {
+  const KerabieLangOffer({required this.conversationId, required this.lang, required this.name});
+
+  final int conversationId;
+
+  /// A language code such as `fr`.
+  final String lang;
+
+  /// Readable, such as `French`.
+  final String name;
+}

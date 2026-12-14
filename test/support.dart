@@ -93,6 +93,18 @@ class FakeRealtime implements KerabieRealtime {
   @override
   void sendTyping(int conversationId, bool typing) => this.typing.add((conversationId: conversationId, typing: typing));
 
+  /// Reply-language choices the customer made: conversation id and language (null = declined).
+  final replyLangs = <({int conversationId, String? lang})>[];
+
+  /// What [translateMessage] answers; null means "already in that language".
+  String? translation;
+
+  @override
+  Future<void> setReplyLang(int conversationId, String? lang) async => replyLangs.add((conversationId: conversationId, lang: lang));
+
+  @override
+  Future<String?> translateMessage(int conversationId, String messageId, String to) async => translation;
+
   @override
   void disconnect() {}
 

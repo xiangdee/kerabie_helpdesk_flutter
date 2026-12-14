@@ -9,7 +9,8 @@ import 'guided.dart';
 import 'models.dart';
 
 /// Something the server pushed. Names are the SDK's own: `connect`, `disconnect`, `ready`, `message`,
-/// `typing`, `read`, `agents`, `status`, `linkpreview`, `start`, `chunk`, and `call_ringing`, `call_queued`, `call_accepted`
+/// `typing`, `read`, `agents`, `status`, `linkpreview`, `start`, `chunk`, `lang_suggest` (the one-time offer to read
+/// replies in the customer's language), `translation` (that choice changed), and `call_ringing`, `call_queued`, `call_accepted`
 /// and `call_ended`, and `agent_request` (the AI agent asks the app to show a screen or run an action), and the live voice
 /// session's `voice_ready`, `voice_state`, `voice_transcript`, `voice_audio` (`data['pcm']` is the speech as bytes),
 /// `voice_interrupted`, `voice_ended` and `voice_error`.
@@ -52,6 +53,12 @@ abstract class KerabieRealtime {
   void voiceAudio(Uint8List pcm);
   void voiceStop();
   void sendTyping(int conversationId, bool typing);
+
+  /// The customer accepts ([lang]) or declines (null) replies in their own language.
+  Future<void> setReplyLang(int conversationId, String? lang);
+
+  /// "Translate" on one reply into [to]. Null when it is already in that language or translation is unavailable.
+  Future<String?> translateMessage(int conversationId, String messageId, String to);
 
   /// The visitor moved to another screen. [path] looks like a URL path, for example `/checkout`.
   void sendPage({required String path, String? title, String? previousPath, int? timeSpentMs});
@@ -133,6 +140,8 @@ class SocketIoRealtime implements KerabieRealtime {
     forward('chat:message:linkpreview', 'linkpreview');
     forward('chat:message:start', 'start');
     forward('chat:message:chunk', 'chunk');
+    forward('chat:lang-suggest', 'lang_suggest');
+    forward('chat:translation', 'translation');
     forward('call:incoming', 'call_incoming');
     forward('call:ringing', 'call_ringing');
     forward('call:queued', 'call_queued');
@@ -198,6 +207,52 @@ class SocketIoRealtime implements KerabieRealtime {
   @override
   void sendTyping(int conversationId, bool typing) {
     _socket?.emit('chat:typing', {'conversationId': conversationId, 'typing': typing});
+  }
+
+  /// One request/response round trip: the server answers with a plain event, or an `exception`.
+  Future<Map<String, dynamic>> _request(String event, Map<String, dynamic> payload, String replyEvent) {
+    final socket = _socket;
+    if (socket == null || !socket.connected) return Future.error(StateError('Not connected'));
+    final done = Completer<Map<String, dynamic>>();
+    late final Timer timer;
+    late void Function(dynamic) onReply;
+    late void Function(dynamic) onException;
+    void cleanup() {
+      timer.cancel();
+      socket.off(replyEvent, onReply);
+      socket.off('exception', onException);
+    }
+
+    onReply = (data) {
+      cleanup();
+      if (!done.isCompleted) done.complete(data is Map ? Map<String, dynamic>.from(data) : const {});
+    };
+    onException = (data) {
+      cleanup();
+      if (!done.isCompleted) done.completeError(StateError(data is Map ? '${data['message']}' : '$data'));
+    };
+    timer = Timer(const Duration(seconds: 15), () {
+      cleanup();
+      if (!done.isCompleted) done.completeError(TimeoutException('Timed out'));
+    });
+    socket.on(replyEvent, onReply);
+    socket.on('exception', onException);
+    socket.emit(event, payload);
+    return done.future;
+  }
+
+  @override
+  Future<void> setReplyLang(int conversationId, String? lang) async {
+    await _request('visitor:set-reply-lang', {'conversationId': conversationId, 'lang': lang}, 'visitor:reply-lang-set');
+  }
+
+  @override
+  Future<String?> translateMessage(int conversationId, String messageId, String to) async {
+    final id = int.tryParse(messageId);
+    if (id == null) return null;
+    final res = await _request('visitor:translate', {'conversationId': conversationId, 'messageId': id, 'to': to}, 'visitor:translated');
+    final out = res['translated'];
+    return out is String ? out : null;
   }
 
   @override
